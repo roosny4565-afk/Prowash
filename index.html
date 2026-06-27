@@ -574,25 +574,39 @@ function mkChart(id,cfg){killChart(id);charts[id]=new Chart(document.getElementB
 
 /* ═══ LOAD DATA ═══ */
 function loadData(){
-  allData=SEED.slice();
   categories=INIT_CATS.slice();
   try{
     const r=localStorage.getItem(STORE);
     if(r){
       const p=JSON.parse(r);
+      // ถ้า localStorage มีข้อมูลแล้ว ใช้เลย (รวม edit ทุกอย่าง)
+      if(p.data&&p.data.length>=SEED.length){
+        allData=p.data;
+        if(p.cats&&p.cats.length>0)categories=p.cats;
+        return;
+      }
+      // ถ้ายังน้อยกว่า SEED (เช่น load ครั้งแรก) → merge
+      allData=SEED.slice();
       const sk=new Set(allData.map(x=>x.d+'|'+x.item+'|'+x.inc+'|'+x.exp));
       const ua=(p.data||[]).filter(x=>!sk.has(x.d+'|'+x.item+'|'+x.inc+'|'+x.exp));
-      if(ua.length){allData=[...allData,...ua];allData.sort((a,b)=>a.d.localeCompare(b.d)||a.t.localeCompare(b.t));}
-      if(p.cats&&p.cats.length>categories.length)categories=p.cats;
+      if(ua.length){allData=[...allData,...ua];allData.sort((a,b)=>a.d.localeCompare(b.d)||(a.t||'').localeCompare(b.t||''));}
+      if(p.cats&&p.cats.length>0)categories=p.cats;
+    } else {
+      // ไม่มี localStorage เลย → โหลดจาก SEED
+      allData=SEED.slice();
     }
-  }catch(e){}
+  }catch(e){
+    allData=SEED.slice();
+  }
 }
 function saveData(){
   try{
-    const sk=new Set(SEED.map(x=>x.d+'|'+x.item+'|'+x.inc+'|'+x.exp));
-    const ua=allData.filter(x=>!sk.has(x.d+'|'+x.item+'|'+x.inc+'|'+x.exp));
-    localStorage.setItem(STORE,JSON.stringify({data:ua,cats:categories}));
-  }catch(e){}
+    // บันทึก ALL data รวมถึง SEED ที่แก้ไขแล้ว
+    localStorage.setItem(STORE,JSON.stringify({data:allData,cats:categories}));
+  }catch(e){
+    // localStorage เต็ม — บันทึกเฉพาะ cats
+    try{localStorage.setItem(STORE,JSON.stringify({data:[],cats:categories}));}catch(e2){}
+  }
 }
 
 /* ═══ FILTERS ═══ */
@@ -1226,7 +1240,9 @@ async function syncSheets(){
   localStorage.setItem(URLKEY,url);
   st.textContent='\u23f3 \u0e01\u0e33\u0e25\u0e31\u0e07\u0e14\u0e36\u0e07\u0e02\u0e49\u0e2d\u0e21\u0e39\u0e25...';st.className='st-ld';
   try{
-    const res=await fetch(url);const data=await res.json();
+    // Safari requires explicit mode:'cors' and credentials:'omit'
+    const res=await fetch(url,{method:'GET',mode:'cors',credentials:'omit',headers:{'Accept':'application/json'}});
+    const data=await res.json();
     if(Array.isArray(data)&&data.length){
       const sk=new Set(allData.map(x=>x.d+'|'+x.item));
       data.forEach(r=>{
