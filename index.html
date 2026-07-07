@@ -488,7 +488,6 @@ nav{padding:.85rem .65rem;flex:1;}
     <div class="mtitle">✏️ แก้ไขรายการ</div>
     <div class="fgrid">
       <div class="fg"><label>วันที่</label><input type="date" id="e-date"></div>
-      <div class="fg"><label>เวลา</label><input type="time" id="e-time"></div>
       <div class="fg"><label>รายการ</label><input type="text" id="e-item"></div>
       <div class="fg"><label>รายละเอียด</label><input type="text" id="e-detail"></div>
       <div class="fg"><label>หมวดหมู่</label><select id="e-cat"></select></div>
@@ -1173,10 +1172,19 @@ function submitEntry(){
 function openEdit(i){
   editIdx=i;const r=allData[i];
   document.getElementById('e-date').value=r.d;
-  document.getElementById('e-time').value=r.t||'';
   document.getElementById('e-item').value=r.item;
   document.getElementById('e-detail').value=r.detail||'';
-  renderCatSelect('e-cat');document.getElementById('e-cat').value=r.cat;
+  // ใช้ dc (display_cat) ก่อน ถ้าไม่มีค่อยใช้ cat
+  renderCatSelect('e-cat');
+  const catVal=r.dc||r.cat||'';
+  const sel=document.getElementById('e-cat');
+  // ถ้าหาไม่เจอใน dropdown ให้เพิ่ม option ชั่วคราว
+  if(catVal&&![...sel.options].some(o=>o.value===catVal)){
+    const opt=document.createElement('option');
+    opt.value=catVal;opt.textContent=catVal;
+    sel.appendChild(opt);
+  }
+  sel.value=catVal;
   document.getElementById('e-inc').value=r.inc;
   document.getElementById('e-exp').value=r.exp;
   document.getElementById('e-bal').value=r.bal;
@@ -1187,15 +1195,27 @@ function openEdit(i){
 function closeEdit(){document.getElementById('edit-modal').classList.remove('open');editIdx=-1;}
 function saveEdit(){
   if(editIdx<0)return;
-  const cat=document.getElementById('e-cat').value;
-  allData[editIdx]={d:document.getElementById('e-date').value,t:document.getElementById('e-time').value,
-    item:document.getElementById('e-item').value,detail:document.getElementById('e-detail').value,
-    cat,dc:cat,cu:allData[editIdx].cu||'',
+  const dc=document.getElementById('e-cat').value;
+  const old=allData[editIdx];
+  // ถ้า dc เป็น ซักอบรีด - xxx ให้ cat = รายรับ - ซักอบรีด
+  let cat=dc;
+  if(dc.startsWith('\u0e0b\u0e31\u0e01\u0e2d\u0e1a\u0e23\u0e35\u0e14 -'))cat='\u0e23\u0e32\u0e22\u0e23\u0e31\u0e1a - \u0e0b\u0e31\u0e01\u0e2d\u0e1a\u0e23\u0e35\u0e14';
+  // Extract customer from dc if ซักอบรีด
+  let cu=old.cu||'';
+  if(dc.startsWith('\u0e0b\u0e31\u0e01\u0e2d\u0e1a\u0e23\u0e35\u0e14 -'))cu=dc.replace('\u0e0b\u0e31\u0e01\u0e2d\u0e1a\u0e23\u0e35\u0e14 - ','');
+  allData[editIdx]={
+    d:document.getElementById('e-date').value,
+    t:old.t||'09:00',
+    item:document.getElementById('e-item').value,
+    detail:document.getElementById('e-detail').value,
+    cat:cat,dc:dc,cu:cu,
     inc:parseFloat(document.getElementById('e-inc').value)||0,
     exp:parseFloat(document.getElementById('e-exp').value)||0,
     bal:parseFloat(document.getElementById('e-bal').value)||0,
-    st:document.getElementById('e-st').value,ref:document.getElementById('e-ref').value};
-  allData.sort((a,b)=>a.d.localeCompare(b.d)||a.t.localeCompare(b.t));
+    st:document.getElementById('e-st').value,
+    ref:document.getElementById('e-ref').value
+  };
+  allData.sort((a,b)=>a.d.localeCompare(b.d)||(a.t||'').localeCompare(b.t||''));
   saveData();closeEdit();renderAll();
 }
 function delRow(i){if(!confirm('\u0e25\u0e1a\u0e23\u0e32\u0e22\u0e01\u0e32\u0e23\u0e19\u0e35\u0e49?'))return;allData.splice(i,1);saveData();renderAll();}
@@ -1318,8 +1338,18 @@ function saveEditCat(i){
 function renderCatSelect(id){
   const el=document.getElementById(id);if(!el)return;
   const cur=el.value;
-  el.innerHTML=categories.map(c=>`<option value="${c.name}">${c.name}</option>`).join('');
-  if(cur)el.value=cur;
+  // ใช้ INIT_CATS เป็นฐาน (มีครบทุกหมวด) + รวมกับที่ user เพิ่มเอง
+  const allCats=[...INIT_CATS];
+  categories.forEach(c=>{if(!allCats.some(x=>x.name===c.name))allCats.push(c);});
+  // จัดกลุ่ม: รายรับ, ซักอบรีด, รายจ่าย, ลงทุน, อื่นๆ
+  const order=['income','expense','invest','other'];
+  allCats.sort((a,b)=>{
+    const ai=order.indexOf(a.type),bi=order.indexOf(b.type);
+    if(ai!==bi)return ai-bi;
+    return a.name.localeCompare(b.name,'th');
+  });
+  el.innerHTML=allCats.map(c=>`<option value="${c.name}">${c.name}</option>`).join('');
+  if(cur&&[...el.options].some(o=>o.value===cur))el.value=cur;
 }
 function addCat(){
   const name=document.getElementById('nc-name').value.trim();
