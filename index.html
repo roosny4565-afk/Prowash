@@ -516,21 +516,55 @@ const PC={"ml":["\u0e01.\u0e1e. 67","\u0e21\u0e35.\u0e04. 67","\u0e40\u0e21.\u0e
 
 /* === DATE PARSER === */
 function parseDate(v){
-  if(!v)return '';
+  if(!v&&v!==0)return '';
+  // Excel serial number (e.g. 45366)
+  if(typeof v==='number'||(/^\d{5}$/.test(String(v).trim()))){
+    const n=parseInt(v);
+    if(n>40000&&n<60000){
+      const d=new Date(Math.round((n-25569)*86400000));
+      return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+    }
+  }
   const s=String(v).trim();
-  if(!s||s==='-')return '';
+  if(!s||s==='-'||s==='null'||s==='undefined')return '';
+  // Already YYYY-MM-DD
   if(/^\d{4}-\d{2}-\d{2}$/.test(s))return s;
+  // YYYY-M-D (no zero padding)
+  var m0=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if(m0){return m0[1]+'-'+m0[2].padStart(2,'0')+'-'+m0[3].padStart(2,'0');}
+  // DD-MM-YY or DD-MM-YYYY
   var m1=s.match(/^(\d{1,2})-(\d{1,2})-(\d{2,4})$/);
-  if(m1){var d=m1[1],mo=m1[2],y=m1[3];
+  if(m1){var dd=m1[1],mo=m1[2],y=m1[3];
     if(y.length===2)y=parseInt(y)<50?'20'+y:'19'+y;
     if(parseInt(y)>2500)y=String(parseInt(y)-543);
-    return y+'-'+mo.padStart(2,'0')+'-'+d.padStart(2,'0');}
+    const yi=parseInt(y),mi=parseInt(mo),di=parseInt(dd);
+    // Validate: month must be 1-12
+    if(mi>=1&&mi<=12&&di>=1&&di<=31&&yi>=2000&&yi<=2100)
+      return y+'-'+mo.padStart(2,'0')+'-'+dd.padStart(2,'0');
+    // Try swap DD/MM
+    if(di>=1&&di<=12&&mi>=1&&mi<=31&&yi>=2000&&yi<=2100)
+      return y+'-'+dd.padStart(2,'0')+'-'+mo.padStart(2,'0');
+  }
+  // DD/MM/YYYY or DD/MM/YY
   var m2=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
-  if(m2){var d=m2[1],mo=m2[2],y=m2[3];
+  if(m2){var dd=m2[1],mo=m2[2],y=m2[3];
     if(y.length===2)y=parseInt(y)<50?'20'+y:'19'+y;
     if(parseInt(y)>2500)y=String(parseInt(y)-543);
-    return y+'-'+mo.padStart(2,'0')+'-'+d.padStart(2,'0');}
-  return s;
+    const yi=parseInt(y),mi=parseInt(mo),di=parseInt(dd);
+    if(mi>=1&&mi<=12&&di>=1&&di<=31&&yi>=2000&&yi<=2100)
+      return y+'-'+mo.padStart(2,'0')+'-'+dd.padStart(2,'0');
+    if(di>=1&&di<=12&&mi>=1&&mi<=31&&yi>=2000&&yi<=2100)
+      return y+'-'+dd.padStart(2,'0')+'-'+mo.padStart(2,'0');
+  }
+  // M/D/YYYY (US format from Sheets)
+  var m3=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if(m3){var mo=m3[1],dd=m3[2],y=m3[3];
+    if(parseInt(y)>2500)y=String(parseInt(y)-543);
+    const yi=parseInt(y),mi=parseInt(mo),di=parseInt(dd);
+    if(mi>=1&&mi<=12&&di>=1&&di<=31&&yi>=2000&&yi<=2100)
+      return y+'-'+mo.padStart(2,'0')+'-'+dd.padStart(2,'0');
+  }
+  return '';
 }
 
 /* ═══ STATE ═══ */
@@ -613,8 +647,13 @@ function buildFilters(){
   const yr=[...new Set(allData.map(r=>r.d?r.d.slice(0,4):null).filter(y=>y&&y.length===4&&!isNaN(+y)&&+y>2000&&+y<2100))].sort();
   const ys=document.getElementById('f-year');
   const cv=ys.value;
-  ys.innerHTML='<option value="all">ทั้งหมด</option>'+yr.map(y=>`<option value="${y}">${+y+543} (${y})</option>`).join('');
-  if(yr.includes(cv))ys.value=cv;
+  // Count invalid date records
+  const invalidCount=allData.filter(r=>!r.d||r.d.length<7||isNaN(new Date(r.d).getTime())).length;
+  let opts='<option value="all">ทั้งหมด</option>';
+  opts+=yr.map(y=>`<option value="${y}">${+y+543} (${y})</option>`).join('');
+  if(invalidCount>0)opts+=`<option value="invalid">⚠ วันที่ไม่ถูกต้อง (${invalidCount} รายการ)</option>`;
+  ys.innerHTML=opts;
+  if(yr.includes(cv)||cv==='invalid')ys.value=cv;
   buildMonthFilter();
   buildCatFilter();
 }
@@ -643,7 +682,11 @@ function getFiltered(){
   const ca=document.getElementById('f-cat').value;
   return allData.filter(r=>{
     const dc=dcat(r);
-    const yrOk=yr==='all'||r.d.startsWith(yr);
+    const isValidDate=r.d&&r.d.length>=7&&!isNaN(new Date(r.d).getTime());
+    let yrOk;
+    if(yr==='invalid') yrOk=!isValidDate;
+    else if(yr==='all') yrOk=true;
+    else yrOk=r.d&&r.d.startsWith(yr);
     const moOk=mo==='all'||r.d.startsWith(mo);
     let cOk=false;
     if(ca==='all')cOk=true;
