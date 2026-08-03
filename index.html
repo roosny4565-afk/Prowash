@@ -615,6 +615,8 @@ function loadData(){
       // ถ้า localStorage มีข้อมูลแล้ว ใช้เลย (รวม edit ทุกอย่าง)
       if(p.data&&p.data.length>=SEED.length){
         allData=p.data;
+        // เพิ่ม seq ถ้ายังไม่มี
+        allData.forEach((r,i)=>{if(r.seq===undefined)r.seq=i;});
         if(p.cats&&p.cats.length>0)categories=p.cats;
         return;
       }
@@ -622,7 +624,7 @@ function loadData(){
       allData=SEED.slice();
       const sk=new Set(allData.map(x=>x.d+'|'+x.item+'|'+x.inc+'|'+x.exp));
       const ua=(p.data||[]).filter(x=>!sk.has(x.d+'|'+x.item+'|'+x.inc+'|'+x.exp));
-      if(ua.length){allData=[...allData,...ua];allData.sort((a,b)=>a.d.localeCompare(b.d)||(a.t||'').localeCompare(b.t||''));}
+      if(ua.length){allData=[...allData,...ua];allData.sort((a,b)=>a.d.localeCompare(b.d)||((a.seq??9999)-(b.seq??9999))||((a.t||'').localeCompare(b.t||'')));}
       if(p.cats&&p.cats.length>0)categories=p.cats;
     } else {
       // ไม่มี localStorage เลย → โหลดจาก SEED
@@ -1202,7 +1204,7 @@ function submitEntry(){
   const entry={d,t:'09:00',item,detail:document.getElementById('f-detail').value.trim(),
     cat,dc:cat,cu:'',inc,exp,bal,st:document.getElementById('f-st').value,ref:document.getElementById('f-ref').value.trim()};
   allData.push(entry);
-  allData.sort((a,b)=>a.d.localeCompare(b.d)||a.t.localeCompare(b.t));
+  allData.sort((a,b)=>a.d.localeCompare(b.d)||((a.seq??9999)-(b.seq??9999))||((a.t||'').localeCompare(b.t||'')));
   saveData();
   const url=localStorage.getItem(URLKEY);
   if(url)fetch(url,{method:'POST',body:JSON.stringify({'วันที่':entry.d,'เวลา/ วันที่มีผล':entry.t,'รายการ':entry.item,'รายละเอียด':entry.detail,'หมวดหมู่':entry.cat,'รายรับ':entry.inc,'รายจ่าย':entry.exp,'ยอดคงเหลือ':entry.bal})}).catch(()=>{});
@@ -1258,7 +1260,7 @@ function saveEdit(){
     st:document.getElementById('e-st').value,
     ref:document.getElementById('e-ref').value
   };
-  allData.sort((a,b)=>a.d.localeCompare(b.d)||(a.t||'').localeCompare(b.t||''));
+  allData.sort((a,b)=>a.d.localeCompare(b.d)||((a.seq??9999)-(b.seq??9999))||((a.t||'').localeCompare(b.t||'')));
   saveData();closeEdit();renderAll();
 }
 function delRow(i){if(!confirm('\u0e25\u0e1a\u0e23\u0e32\u0e22\u0e01\u0e32\u0e23\u0e19\u0e35\u0e49?'))return;allData.splice(i,1);saveData();renderAll();}
@@ -1281,7 +1283,7 @@ function importCSV(input){
         exp:parseFloat(row['\u0e23\u0e32\u0e22\u0e08\u0e48\u0e32\u0e22'])||0,bal:parseFloat(row['\u0e22\u0e2d\u0e14\u0e04\u0e07\u0e40\u0e2b\u0e25\u0e37\u0e2d'])||0,st:'paid',ref:''});
       added++;
     });
-    allData.sort((a,b)=>a.d.localeCompare(b.d));
+    allData.forEach((r,i)=>{if(r.seq===undefined)r.seq=i;});allData.sort((a,b)=>a.d.localeCompare(b.d)||((a.seq??9999)-(b.seq??9999)));
     saveData();renderAll();
     alert(`\u0e19\u0e33\u0e40\u0e02\u0e49\u0e32 ${added} \u0e23\u0e32\u0e22\u0e01\u0e32\u0e23\u0e2a\u0e33\u0e40\u0e23\u0e47\u0e08`);
   };
@@ -1308,17 +1310,17 @@ async function syncSheets(){
     const data=await res.json();
     if(Array.isArray(data)&&data.length){
       const sk=new Set(allData.map(x=>x.d+'|'+x.item));
-      data.forEach(r=>{
+      data.forEach((r,rowIdx)=>{
         const k=(r['\u0e27\u0e31\u0e19\u0e17\u0e35\u0e48']||'')+'|'+(r['\u0e23\u0e32\u0e22\u0e01\u0e32\u0e23']||'');
         if(!sk.has(k)){
           const cat=r['\u0e2b\u0e21\u0e27\u0e14\u0e2b\u0e21\u0e39\u0e48']||'';
-          allData.push({d:r['\u0e27\u0e31\u0e19\u0e17\u0e35\u0e48']||'',t:r['\u0e40\u0e27\u0e25\u0e32/ \u0e27\u0e31\u0e19\u0e17\u0e35\u0e48\u0e21\u0e35\u0e1c\u0e25']||'',
+          allData.push({d:parseDate(r['\u0e27\u0e31\u0e19\u0e17\u0e35\u0e48']||''),t:r['\u0e40\u0e27\u0e25\u0e32/ \u0e27\u0e31\u0e19\u0e17\u0e35\u0e48\u0e21\u0e35\u0e1c\u0e25']||'',seq:rowIdx,
             item:r['\u0e23\u0e32\u0e22\u0e01\u0e32\u0e23']||'',detail:r['\u0e23\u0e32\u0e22\u0e25\u0e30\u0e40\u0e2d\u0e35\u0e22\u0e14']||'',
             cat,dc:cat,cu:'',inc:parseFloat(r['\u0e23\u0e32\u0e22\u0e23\u0e31\u0e1a'])||0,
             exp:parseFloat(r['\u0e23\u0e32\u0e22\u0e08\u0e48\u0e32\u0e22'])||0,bal:parseFloat(r['\u0e22\u0e2d\u0e14\u0e04\u0e07\u0e40\u0e2b\u0e25\u0e37\u0e2d'])||0,st:'paid',ref:''});
         }
       });
-      allData.sort((a,b)=>a.d.localeCompare(b.d));saveData();renderAll();
+      allData.forEach((r,i)=>{if(r.seq===undefined)r.seq=i;});allData.sort((a,b)=>a.d.localeCompare(b.d)||((a.seq??9999)-(b.seq??9999)));saveData();renderAll();
       st.textContent=`\u2705 \u0e0b\u0e34\u0e07\u0e04\u0e4c ${data.length} \u0e23\u0e32\u0e22\u0e01\u0e32\u0e23`;st.className='st-ok';
     }else{st.textContent='\u2705 \u0e40\u0e0a\u0e37\u0e48\u0e2d\u0e21\u0e44\u0e14\u0e49 (Sheets \u0e27\u0e48\u0e32\u0e07)';st.className='st-ok';}
   }catch(e){st.textContent='\u2717 \u0e40\u0e0a\u0e37\u0e48\u0e2d\u0e21\u0e44\u0e21\u0e48\u0e44\u0e14\u0e49';st.className='st-err';}
