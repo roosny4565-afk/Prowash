@@ -1305,25 +1305,57 @@ async function syncSheets(){
   localStorage.setItem(URLKEY,url);
   st.textContent='\u23f3 \u0e01\u0e33\u0e25\u0e31\u0e07\u0e14\u0e36\u0e07\u0e02\u0e49\u0e2d\u0e21\u0e39\u0e25...';st.className='st-ld';
   try{
-    // Safari requires explicit mode:'cors' and credentials:'omit'
     const res=await fetch(url,{method:'GET',mode:'cors',credentials:'omit',headers:{'Accept':'application/json'}});
-    const data=await res.json();
-    if(Array.isArray(data)&&data.length){
-      const sk=new Set(allData.map(x=>x.d+'|'+x.item));
-      data.forEach((r,rowIdx)=>{
-        const k=(r['\u0e27\u0e31\u0e19\u0e17\u0e35\u0e48']||'')+'|'+(r['\u0e23\u0e32\u0e22\u0e01\u0e32\u0e23']||'');
-        if(!sk.has(k)){
-          const cat=r['\u0e2b\u0e21\u0e27\u0e14\u0e2b\u0e21\u0e39\u0e48']||'';
-          allData.push({d:parseDate(r['\u0e27\u0e31\u0e19\u0e17\u0e35\u0e48']||''),t:r['\u0e40\u0e27\u0e25\u0e32/ \u0e27\u0e31\u0e19\u0e17\u0e35\u0e48\u0e21\u0e35\u0e1c\u0e25']||'',seq:rowIdx,
-            item:r['\u0e23\u0e32\u0e22\u0e01\u0e32\u0e23']||'',detail:r['\u0e23\u0e32\u0e22\u0e25\u0e30\u0e40\u0e2d\u0e35\u0e22\u0e14']||'',
-            cat,dc:cat,cu:'',inc:parseFloat(r['\u0e23\u0e32\u0e22\u0e23\u0e31\u0e1a'])||0,
-            exp:parseFloat(r['\u0e23\u0e32\u0e22\u0e08\u0e48\u0e32\u0e22'])||0,bal:parseFloat(r['\u0e22\u0e2d\u0e14\u0e04\u0e07\u0e40\u0e2b\u0e25\u0e37\u0e2d'])||0,st:'paid',ref:''});
+    const sheetData=await res.json();
+    if(Array.isArray(sheetData)&&sheetData.length){
+      // Build lookup of existing records by key
+      const existMap={};
+      allData.forEach((r,i)=>{ existMap[r.d+'|'+r.item+'|'+r.inc+'|'+r.exp]=i; });
+
+      let added=0,updated=0;
+      sheetData.forEach((r,rowIdx)=>{
+        const rawD=r['\u0e27\u0e31\u0e19\u0e17\u0e35\u0e48']||'';
+        const d=parseDate(rawD!=null?rawD:'');
+        const cat=r['\u0e2b\u0e21\u0e27\u0e14\u0e2b\u0e21\u0e39\u0e48']||'';
+        const item=r['\u0e23\u0e32\u0e22\u0e01\u0e32\u0e23']||'';
+        const inc=parseFloat(r['\u0e23\u0e32\u0e22\u0e23\u0e31\u0e1a'])||0;
+        const exp=parseFloat(r['\u0e23\u0e32\u0e22\u0e08\u0e48\u0e32\u0e22'])||0;
+
+        const key=d+'|'+item+'|'+inc+'|'+exp;
+        if(existMap.hasOwnProperty(key)){
+          // UPDATE seq of existing record to match Sheets row order
+          allData[existMap[key]].seq=rowIdx;
+          updated++;
+        } else {
+          // ADD new record
+          allData.push({
+            d,t:'09:00',seq:rowIdx,
+            item,detail:r['\u0e23\u0e32\u0e22\u0e25\u0e30\u0e40\u0e2d\u0e35\u0e22\u0e14']||'',
+            cat,dc:cat,cu:'',
+            inc,exp,
+            bal:parseFloat(r['\u0e22\u0e2d\u0e14\u0e04\u0e07\u0e40\u0e2b\u0e25\u0e37\u0e2d'])||0,
+            st:'paid',ref:''
+          });
+          added++;
         }
       });
-      allData.forEach((r,i)=>{if(r.seq===undefined)r.seq=i;});allData.sort((a,b)=>a.d.localeCompare(b.d)||((a.seq??9999)-(b.seq??9999)));saveData();renderAll();
-      st.textContent=`\u2705 \u0e0b\u0e34\u0e07\u0e04\u0e4c ${data.length} \u0e23\u0e32\u0e22\u0e01\u0e32\u0e23`;st.className='st-ok';
-    }else{st.textContent='\u2705 \u0e40\u0e0a\u0e37\u0e48\u0e2d\u0e21\u0e44\u0e14\u0e49 (Sheets \u0e27\u0e48\u0e32\u0e07)';st.className='st-ok';}
-  }catch(e){st.textContent='\u2717 \u0e40\u0e0a\u0e37\u0e48\u0e2d\u0e21\u0e44\u0e21\u0e48\u0e44\u0e14\u0e49';st.className='st-err';}
+
+      // Re-sort: date first, then seq (Sheets row order) as tiebreaker
+      allData.sort((a,b)=>
+        (a.d||'').localeCompare(b.d||'')||
+        ((a.seq??9999)-(b.seq??9999))
+      );
+      saveData();renderAll();
+      st.textContent=`\u2705 \u0e0b\u0e34\u0e07\u0e04\u0e4c\u0e41\u0e25\u0e49\u0e27 ${sheetData.length} \u0e41\u0e16\u0e27 (\u0e40\u0e1e\u0e34\u0e48\u0e21 ${added}, \u0e2d\u0e31\u0e1b\u0e40\u0e14\u0e15\u0e25\u0e33\u0e14\u0e31\u0e1a ${updated})`;
+      st.className='st-ok';
+    }else{
+      st.textContent='\u2705 \u0e40\u0e0a\u0e37\u0e48\u0e2d\u0e21\u0e44\u0e14\u0e49 (Sheets \u0e27\u0e48\u0e32\u0e07)';
+      st.className='st-ok';
+    }
+  }catch(e){
+    st.textContent='\u2717 \u0e40\u0e0a\u0e37\u0e48\u0e2d\u0e21\u0e44\u0e21\u0e48\u0e44\u0e14\u0e49: '+e.message;
+    st.className='st-err';
+  }
 }
 
 /* ═══ CATEGORY ═══ */
